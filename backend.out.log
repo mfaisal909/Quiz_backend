@@ -1,0 +1,14 @@
+MongoDB connected: 127.0.0.1/smart_quiz
+Smart Quiz API listening on http://localhost:5000
+[0mGET /api/health [32m200[0m 1.830 ms - 93[0m
+[0mPOST /api/auth/login [32m200[0m 260.759 ms - 568[0m
+[0mPOST /api/teacher/registered-students/bulk-pdf [32m200[0m 92.089 ms - 328[0m
+[0mPOST /api/teacher/registered-students/bulk-pdf [32m200[0m 9.335 ms - 340[0m
+[0mGET /api/auth/me [36m304[0m 3.382 ms - -[0m
+[0mGET /api/auth/me [36m304[0m 2.771 ms - -[0m
+[0mGET /api/teacher/registered-students?search=&page=1&limit=25 [36m304[0m 12.326 ms - -[0m
+[0mGET /api/teacher/registered-students?search=&page=1&limit=25 [36m304[0m 9.064 ms - -[0m
+[0mPOST /api/teacher/registered-students/bulk-pdf [32m200[0m 31.053 ms - 2720[0m
+[0mPOST /api/teacher/registered-students/confirm-pdf [32m201[0m 164.606 ms - 19736[0m
+[0mGET /api/teacher/registered-students?search=&page=1&limit=25 [32m200[0m 6.125 ms - 8890[0m
+[0mGET /api/teacher/registered-students?search=&page=2&limit=25 [32m200[0m 5.436 ms - 9064[0m
