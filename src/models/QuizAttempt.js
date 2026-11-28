@@ -106,13 +106,13 @@ const quizAttemptSchema = new mongoose.Schema(
 // Only one in-progress attempt per student per quiz at a time
 quizAttemptSchema.index(
   { student: 1, quiz: 1 },
-  { unique: true, partialFilterExpression: { status: 'in-progress' } }
+  { name: 'unique_in_progress_attempt', unique: true, partialFilterExpression: { status: 'in-progress' } }
 );
 
 // Prevent duplicate submitted attempts for the same student and quiz
 quizAttemptSchema.index(
   { student: 1, quiz: 1 },
-  { unique: true, partialFilterExpression: { status: { $in: ['submitted', 'auto-submitted'] } } }
+  { name: 'unique_completed_attempt', unique: true, partialFilterExpression: { status: { $in: ['submitted', 'auto-submitted'] } } }
 );
 quizAttemptSchema.index(
   { quiz: 1, rollNumber: 1 },

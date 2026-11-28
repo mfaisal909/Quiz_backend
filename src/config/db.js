@@ -14,11 +14,15 @@ export async function connectDB() {
     console.log(`MongoDB connected: ${conn.connection.host}/${conn.connection.name}`);
     return conn;
   } catch (error) {
-    const isDNSError = error.code === 'ECONNREFUSED' || error.code === 'ENOTFOUND' || error.message.includes('querySrv');
-    if (isDNSError) {
+    if (error.code === 'ENOTFOUND' || error.message?.includes('querySrv')) {
       throw new Error(
-        'MongoDB Atlas DNS resolution failed. Verify the cluster hostname in MONGODB_URI matches your Atlas cluster. '
-        + 'Get the correct connection string from MongoDB Atlas (Connect -> Connect your application).'
+        'MongoDB SRV lookup failed. Your DNS server is refusing SRV queries. '
+        + 'Use a standard mongodb:// URI with explicit host:port values, or configure a DNS server that supports SRV records.'
+      );
+    }
+    if (error.name === 'MongooseServerSelectionError') {
+      throw new Error(
+        'Cannot select a MongoDB server. Check the credentials in MONGODB_URI and, for Atlas, add your current public IP to Network Access.'
       );
     }
     throw new Error('MongoDB connection failed: ' + error.message);
