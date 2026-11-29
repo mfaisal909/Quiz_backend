@@ -77,4 +77,4 @@ jobs:
           ssh -i ~/.ssh/deploy_key \
             -p "$EC2_PORT" \
             "$EC2_USERNAME@$EC2_HOST" \
-            "cd ~/quiz-backend && npm ci --omit=dev && (pm2 describe smart-quiz-backend >/dev/null 2>&1 && pm2 restart smart-quiz-backend || pm2 start src/server.js --name smart-quiz-backend) && pm2 save"
+            "cd ~/Quiz_backend && npm ci --omit=dev && (pm2 describe smart-Quiz_backend >/dev/null 2>&1 && pm2 restart smart-quiz-backend || pm2 start src/server.js --name smart-quiz-backend) && pm2 save"
