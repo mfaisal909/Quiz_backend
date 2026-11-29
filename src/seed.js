@@ -4,12 +4,22 @@ import User from './models/User.js';
 import Quiz from './models/Quiz.js';
 import Question from './models/Question.js';
 
+const SEED_UNIVERSITY = process.env.SEED_UNIVERSITY || 'Demo University';
+const SEED_DEPARTMENT = process.env.SEED_DEPARTMENT || 'Computer Science';
+const SEED_CLASS = process.env.SEED_CLASS || '3rd Year';
+const SEED_SEMESTER = process.env.SEED_SEMESTER || '3rd';
+const SEED_SECTION = process.env.SEED_SECTION || 'A';
+
 const TEACHER = {
   name: process.env.SEED_TEACHER_NAME || 'Dr. Sarah Mitchell',
   email: process.env.SEED_TEACHER_EMAIL || 'teacher@university.edu',
   password: process.env.SEED_TEACHER_PASSWORD || 'Teacher@12345',
   role: 'teacher',
-  department: 'Computer Science',
+  university: SEED_UNIVERSITY,
+  department: SEED_DEPARTMENT,
+  class: SEED_CLASS,
+  semester: SEED_SEMESTER,
+  section: SEED_SECTION,
   subjectName: process.env.SEED_TEACHER_SUBJECT_NAME || 'Computer Science',
   subjectCode: process.env.SEED_TEACHER_SUBJECT_CODE || 'CS-301'
 };
@@ -19,7 +29,9 @@ const ADMIN = {
   name: process.env.SEED_ADMIN_NAME || 'Dr. Sarah Mitchell',
   email: process.env.SEED_ADMIN_EMAIL || 'admin@university.edu',
   password: process.env.SEED_ADMIN_PASSWORD || 'Admin@12345',
-  role: 'admin'
+  role: 'admin',
+  university: SEED_UNIVERSITY,
+  department: SEED_DEPARTMENT
 };
 
 const STUDENT = {
@@ -29,7 +41,11 @@ const STUDENT = {
   role: 'student',
   studentId: 'STU-2026-001',
   rollNumber: 'STU-2026-001',
-  department: 'Computer Science'
+  university: SEED_UNIVERSITY,
+  department: SEED_DEPARTMENT,
+  class: SEED_CLASS,
+  semester: SEED_SEMESTER,
+  section: SEED_SECTION
 };
 
 const SAMPLE_QUIZZES = [
@@ -155,7 +171,7 @@ async function upsertUser(data) {
   const existing = await User.findOne({ email: data.email });
   if (existing) {
     let changed = false;
-    ['name', 'department', 'subjectName', 'subjectCode'].forEach((field) => {
+    ['name', 'university', 'department', 'studentId', 'rollNumber', 'class', 'semester', 'section', 'subjectName', 'subjectCode'].forEach((field) => {
       if (data[field] !== undefined && (existing[field] === undefined || existing[field] === null || existing[field] === '')) {
         existing[field] = data[field];
         changed = true;
@@ -170,14 +186,23 @@ async function upsertUser(data) {
   return user;
 }
 
-async function seedQuizzes(admin) {
+async function seedQuizzes(teacher) {
+  const academicDefaults = {
+    university: teacher.university || SEED_UNIVERSITY,
+    department: teacher.department || SEED_DEPARTMENT,
+    class: SEED_CLASS,
+    semester: SEED_SEMESTER,
+    section: SEED_SECTION
+  };
+
   for (const sample of SAMPLE_QUIZZES) {
     const existing = await Quiz.findOne({ title: sample.title });
     if (existing) {
       let changed = false;
-      ['description', 'subject', 'subjectName', 'subjectCode'].forEach((field) => {
-        if (sample[field] !== undefined && (existing[field] === undefined || existing[field] === null || existing[field] === '')) {
-          existing[field] = sample[field];
+      ['description', 'subject', 'subjectName', 'subjectCode', 'university', 'department', 'class', 'semester', 'section'].forEach((field) => {
+        const value = sample[field] ?? academicDefaults[field];
+        if (value !== undefined && (existing[field] === undefined || existing[field] === null || existing[field] === '')) {
+          existing[field] = value;
           changed = true;
         }
       });
@@ -193,7 +218,12 @@ async function seedQuizzes(admin) {
       subject: sample.subject,
       subjectName: sample.subjectName,
       subjectCode: sample.subjectCode,
-      createdBy: admin._id,
+      university: academicDefaults.university,
+      department: academicDefaults.department,
+      class: academicDefaults.class,
+      semester: academicDefaults.semester,
+      section: academicDefaults.section,
+      createdBy: teacher._id,
       durationMinutes: sample.durationMinutes,
       totalMarks: sample.totalMarks,
       passingMarks: sample.passingMarks,

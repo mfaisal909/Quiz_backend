@@ -34,6 +34,15 @@ function exactRegex(value = '') {
   return new RegExp(`^${escapeRegex(String(value).trim())}$`, 'i');
 }
 
+function studentAcademicFilter(user) {
+  const filter = {};
+  const university = String(user?.university || '').trim();
+  const department = String(user?.department || '').trim();
+  if (university) filter.university = exactRegex(university);
+  if (department) filter.department = exactRegex(department);
+  return filter;
+}
+
 async function resolveTeacherIds(value = '') {
   const teacher = String(value).trim();
   if (!teacher) return [];
@@ -474,16 +483,17 @@ export const getStudentSearchOptions = asyncHandler(async (req, res) => {
     throw new ApiError(403, 'Only students can access quiz search options.');
   }
 
-  const university = String(req.user.university || '').trim();
-  const department = String(req.user.department || '').trim();
-  if (!university || !department) {
-    throw new ApiError(422, 'Your profile is missing university or department. Update your profile and try again.');
+  const academicFilter = studentAcademicFilter(req.user);
+  if (Object.keys(academicFilter).length === 0) {
+    return res.json({
+      success: true,
+      data: { semesters: [], sections: [], subjects: [], teachers: [] }
+    });
   }
 
   const quizzes = await Quiz.find({
     isPublished: true,
-    university: exactRegex(university),
-    department: exactRegex(department)
+    ...academicFilter
   })
     .populate('createdBy', 'name subjectName subjectCode')
     .select('semester section subjectName subjectCode createdBy')
@@ -517,10 +527,9 @@ export const searchStudentQuizzes = asyncHandler(async (req, res) => {
     throw new ApiError(403, 'Only students can search for quizzes.');
   }
 
-  const university = String(req.user.university || '').trim();
-  const department = String(req.user.department || '').trim();
-  if (!university || !department) {
-    throw new ApiError(422, 'Your profile is missing university or department. Update your profile and try again.');
+  const academicFilter = studentAcademicFilter(req.user);
+  if (Object.keys(academicFilter).length === 0) {
+    return res.json({ success: true, data: { quizzes: [] } });
   }
 
   const { semester, section, subjectName, teacherName, rollNumber } = req.body;
@@ -537,8 +546,7 @@ export const searchStudentQuizzes = asyncHandler(async (req, res) => {
 
   const query = {
     isPublished: true,
-    university: exactRegex(university),
-    department: exactRegex(department),
+    ...academicFilter,
     semester: exactRegex(semester),
     section: exactRegex(section),
     subjectName: exactRegex(subjectName),
