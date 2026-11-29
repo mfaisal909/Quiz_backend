@@ -2,8 +2,17 @@ import RegisteredStudent from '../models/RegisteredStudent.js';
 import { normalizeRollNumber } from './pdfStudentList.js';
 import { studentMatchesRollNumberRange } from './rollNumberRange.js';
 
+export function canonicalAcademicValue(value) {
+  return String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/(\d)(st|nd|rd|th)$/i, '$1')
+    .replace(/^0+(?=\d)/, '');
+}
+
 function normalizeText(value) {
-  return String(value || '').trim().toLowerCase();
+  return canonicalAcademicValue(value);
 }
 
 export function classFieldsMatch(student, quiz) {

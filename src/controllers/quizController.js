@@ -18,6 +18,7 @@ import { isTeacher, TEACHER_ROLES } from '../middleware/auth.js';
 import { pdfDir } from '../middleware/upload.js';
 import { getAvailability, serializeQuiz } from '../utils/serializers.js';
 import {
+  canonicalAcademicValue,
   classFieldsMatch,
   canStudentAccessQuiz,
   canStudentAccessQuizForRoll,
@@ -34,13 +35,45 @@ function exactRegex(value = '') {
   return new RegExp(`^${escapeRegex(String(value).trim())}$`, 'i');
 }
 
+function academicRegex(value = '') {
+  const normalized = canonicalAcademicValue(value);
+  const pattern = escapeRegex(normalized).replace(/ /g, '\\s+');
+  return new RegExp(`^${pattern}$`, 'i');
+}
+
 function studentAcademicFilter(user) {
   const filter = {};
   const university = String(user?.university || '').trim();
   const department = String(user?.department || '').trim();
-  if (university) filter.university = exactRegex(university);
-  if (department) filter.department = exactRegex(department);
+  if (university) filter.university = academicRegex(university);
+  if (department) filter.department = academicRegex(department);
   return filter;
+}
+
+const STUDENT_ACADEMIC_FIELDS = ['university', 'department', 'class', 'semester', 'section'];
+
+function missingStudentAcademicFields(user) {
+  return STUDENT_ACADEMIC_FIELDS.filter((field) => !canonicalAcademicValue(user?.[field]));
+}
+
+function academicMeta(missingFields, eligibleQuizCount = 0) {
+  if (missingFields.length > 0) {
+    return {
+      profileComplete: false,
+      reason: 'incomplete-profile',
+      missingFields,
+      eligibleQuizCount: 0
+    };
+  }
+  return {
+    profileComplete: true,
+    reason: eligibleQuizCount > 0 ? 'ok' : 'no-eligible-quizzes',
+    eligibleQuizCount
+  };
+}
+
+function matchesAcademicValue(value, expected) {
+  return canonicalAcademicValue(value) === canonicalAcademicValue(expected);
 }
 
 async function resolveTeacherIds(value = '') {
@@ -483,21 +516,28 @@ export const getStudentSearchOptions = asyncHandler(async (req, res) => {
     throw new ApiError(403, 'Only students can access quiz search options.');
   }
 
-  const academicFilter = studentAcademicFilter(req.user);
-  if (Object.keys(academicFilter).length === 0) {
-    return res.json({
-      success: true,
-      data: { semesters: [], sections: [], subjects: [], teachers: [] }
-    });
+  const emptyData = { semesters: [], sections: [], subjects: [], teachers: [] };
+  const missingFields = missingStudentAcademicFields(req.user);
+  if (missingFields.length > 0) {
+    return res.json({ success: true, data: emptyData, meta: academicMeta(missingFields) });
   }
 
-  const quizzes = await Quiz.find({
+  const academicFilter = studentAcademicFilter(req.user);
+  const publishedQuizzes = await Quiz.find({
     isPublished: true,
     ...academicFilter
   })
     .populate('createdBy', 'name subjectName subjectCode')
-    .select('semester section subjectName subjectCode createdBy')
+    .select('isPublished university department class semester section subject subjectName subjectCode createdBy rollNumberStart rollNumberEnd')
     .lean();
+
+  const studentRoll = req.user.rollNumber || req.user.studentId || '';
+  const eligibility = await Promise.all(
+    publishedQuizzes.map((quiz) => canStudentAccessQuizForRoll(studentRoll, quiz))
+  );
+  const quizzes = publishedQuizzes.filter(
+    (quiz, index) => classFieldsMatch(req.user, quiz) && eligibility[index]
+  );
 
   const uniqueText = (values) =>
     [...new Set(values.filter((value) => typeof value === 'string' && value.trim()).map((value) => value.trim()))]
@@ -518,7 +558,8 @@ export const getStudentSearchOptions = asyncHandler(async (req, res) => {
       sections: uniqueText(quizzes.map((quiz) => quiz.section)),
       subjects: [...subjects.values()].sort((left, right) => left.subjectName.localeCompare(right.subjectName)),
       teachers: uniqueText(quizzes.map((quiz) => quiz.createdBy?.name))
-    }
+    },
+    meta: academicMeta([], quizzes.length)
   });
 });
 
@@ -527,9 +568,9 @@ export const searchStudentQuizzes = asyncHandler(async (req, res) => {
     throw new ApiError(403, 'Only students can search for quizzes.');
   }
 
-  const academicFilter = studentAcademicFilter(req.user);
-  if (Object.keys(academicFilter).length === 0) {
-    return res.json({ success: true, data: { quizzes: [] } });
+  const missingFields = missingStudentAcademicFields(req.user);
+  if (missingFields.length > 0) {
+    return res.json({ success: true, data: { quizzes: [] }, meta: academicMeta(missingFields) });
   }
 
   const { semester, section, subjectName, teacherName, rollNumber } = req.body;
@@ -541,15 +582,13 @@ export const searchStudentQuizzes = asyncHandler(async (req, res) => {
 
   const teacherIds = await resolveTeacherIds(teacherName);
   if (teacherIds.length === 0) {
-    return res.json({ success: true, data: { quizzes: [] } });
+    return res.json({ success: true, data: { quizzes: [] }, meta: academicMeta([], 0) });
   }
 
+  const academicFilter = studentAcademicFilter(req.user);
   const query = {
     isPublished: true,
     ...academicFilter,
-    semester: exactRegex(semester),
-    section: exactRegex(section),
-    subjectName: exactRegex(subjectName),
     createdBy: { $in: teacherIds }
   };
 
@@ -562,7 +601,14 @@ export const searchStudentQuizzes = asyncHandler(async (req, res) => {
   const eligibility = await Promise.all(
     quizzes.map((quiz) => canStudentAccessQuizForRoll(submittedRoll, quiz))
   );
-  const allowed = quizzes.filter((_quiz, index) => eligibility[index]);
+  const allowed = quizzes.filter(
+    (quiz, index) =>
+      classFieldsMatch(req.user, quiz) &&
+      matchesAcademicValue(quiz.semester, semester) &&
+      matchesAcademicValue(quiz.section, section) &&
+      matchesAcademicValue(quiz.subjectName || quiz.subject, subjectName) &&
+      eligibility[index]
+  );
 
   const metaMap = await getStudentQuizMeta(
     req.user._id,
@@ -581,7 +627,7 @@ export const searchStudentQuizzes = asyncHandler(async (req, res) => {
     };
   });
 
-  res.json({ success: true, data: { quizzes: serialized } });
+  res.json({ success: true, data: { quizzes: serialized }, meta: academicMeta([], serialized.length) });
 });
 
 export const getQuiz = asyncHandler(async (req, res) => {
