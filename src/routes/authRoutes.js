@@ -5,10 +5,14 @@ import {
   getMe,
   login,
   register,
-  updateProfile
+  requestPasswordReset,
+  resetPassword,
+  resendPasswordResetOtp,
+  updateProfile,
+  verifyPasswordResetOtp
 } from '../controllers/authController.js';
 import { authenticate } from '../middleware/auth.js';
-import { authLimiter } from '../middleware/rateLimiter.js';
+import { authLimiter, passwordResetLimiter } from '../middleware/rateLimiter.js';
 import { validate } from '../middleware/validate.js';
 
 const router = Router();
@@ -48,6 +52,64 @@ router.post(
   ],
   validate,
   login
+);
+
+router.post(
+  '/forgot-password',
+  authLimiter,
+  passwordResetLimiter,
+  [body('email').isString().trim().isEmail().withMessage('A valid email is required').normalizeEmail()],
+  validate,
+  requestPasswordReset
+);
+
+router.post(
+  '/forgot-password/resend',
+  authLimiter,
+  passwordResetLimiter,
+  [
+    body('requestToken')
+      .matches(/^[a-f0-9]{64}$/i)
+      .withMessage('A valid reset request is required')
+  ],
+  validate,
+  resendPasswordResetOtp
+);
+
+router.post(
+  '/forgot-password/verify',
+  authLimiter,
+  passwordResetLimiter,
+  [
+    body('requestToken')
+      .matches(/^[a-f0-9]{64}$/i)
+      .withMessage('A valid reset request is required'),
+    body('otp')
+      .matches(/^\d{6}$/)
+      .withMessage('Enter the 6-digit code from your email')
+  ],
+  validate,
+  verifyPasswordResetOtp
+);
+
+router.post(
+  '/forgot-password/reset',
+  authLimiter,
+  passwordResetLimiter,
+  [
+    body('resetToken')
+      .matches(/^[a-f0-9]{64}$/i)
+      .withMessage('A valid password reset session is required'),
+    body('password')
+      .isLength({ min: 6, max: 72 })
+      .withMessage('Password must be between 6 and 72 characters'),
+    body('confirmPassword')
+      .isString()
+      .custom((value, { req }) => value === req.body.password)
+      .withMessage('Passwords do not match')
+  ],
+  validate,
+  resetPassword
 );
 
 router.get('/me', authenticate, getMe);
