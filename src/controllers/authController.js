@@ -1,8 +1,10 @@
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import User from '../models/User.js';
 import ApiError from '../utils/ApiError.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import generateToken from '../utils/generateToken.js';
 import { serializeUser } from '../utils/serializers.js';
+import { assertMailConfigured, sendPasswordResetOtpEmail } from '../services/mailService.js';
 
 function authResponse(user) {
   return {
@@ -19,6 +21,39 @@ function normalizeRole(value) {
     throw new ApiError(400, 'Only student and teacher accounts can be registered.');
   }
   return role;
+}
+
+const RESET_TOKEN_BYTES = 32;
+const OTP_TTL_MS = 5 * 60 * 1000;
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+const OTP_RESEND_COOLDOWN_SECONDS = 60;
+const MAX_OTP_ATTEMPTS = 5;
+const GENERIC_OTP_MESSAGE =
+  'If an active student account exists for that email, a verification code has been sent.';
+
+function normalizeEmail(value) {
+  return typeof value === 'string' ? value.trim().toLowerCase() : value;
+}
+
+function sha256(value) {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+function hashesEqual(left, right) {
+  if (typeof left !== 'string' || typeof right !== 'string' || left.length !== right.length) {
+    return false;
+  }
+  return timingSafeEqual(Buffer.from(left, 'hex'), Buffer.from(right, 'hex'));
+}
+
+function generateOtp() {
+  return randomInt(0, 1_000_000).toString().padStart(6, '0');
+}
+
+function passwordResetTtlMs() {
+  const configured = Number(process.env.RESET_TOKEN_TTL_MINUTES);
+  const minutes = Number.isFinite(configured) && configured > 0 ? configured : 30;
+  return minutes * 60 * 1000;
 }
 
 export const register = asyncHandler(async (req, res) => {
@@ -197,6 +232,138 @@ export const changePassword = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     message: 'Password changed successfully.'
+  });
+});
+
+async function issuePasswordResetOtp(user) {
+  const now = new Date();
+  const lastSentAt = user.passwordResetOtpLastSentAt
+    ? new Date(user.passwordResetOtpLastSentAt).getTime()
+    : 0;
+  if (now.getTime() - lastSentAt < OTP_RESEND_COOLDOWN_MS) return;
+
+  const otp = generateOtp();
+  user.passwordResetOtpHash = sha256(otp);
+  user.passwordResetOtpExpiresAt = new Date(now.getTime() + OTP_TTL_MS);
+  user.passwordResetOtpAttempts = 0;
+  user.passwordResetOtpLastSentAt = now;
+  await user.save({ validateBeforeSave: false });
+
+  try {
+    await sendPasswordResetOtpEmail({
+      email: user.email,
+      otp,
+      expiresInMinutes: 5
+    });
+  } catch {
+    console.error('[password-reset] Password reset email could not be delivered.');
+  }
+}
+
+export const requestPasswordResetOtp = asyncHandler(async (req, res) => {
+  assertMailConfigured();
+
+  const user = await User.findOne({
+    email: normalizeEmail(req.body.email),
+    role: 'student',
+    isActive: true
+  }).select(
+    '+passwordResetOtpHash +passwordResetOtpExpiresAt +passwordResetOtpAttempts +passwordResetOtpLastSentAt'
+  );
+
+  if (user) {
+    await issuePasswordResetOtp(user);
+  }
+
+  res.json({
+    success: true,
+    message: GENERIC_OTP_MESSAGE,
+    resendAvailableIn: OTP_RESEND_COOLDOWN_SECONDS
+  });
+});
+
+export const forgotPassword = requestPasswordResetOtp;
+export const resendOtp = requestPasswordResetOtp;
+
+export const verifyOtp = asyncHandler(async (req, res) => {
+  const { email, otp } = req.body;
+  const user = await User.findOne({
+    email: normalizeEmail(email),
+    role: 'student',
+    isActive: true
+  }).select('+passwordResetOtpHash +passwordResetOtpExpiresAt +passwordResetOtpAttempts');
+
+  const invalidCode = () => new ApiError(400, 'Invalid or expired verification code.');
+  const now = new Date();
+  if (
+    !user ||
+    !user.passwordResetOtpHash ||
+    !user.passwordResetOtpExpiresAt ||
+    user.passwordResetOtpExpiresAt <= now ||
+    (user.passwordResetOtpAttempts || 0) >= MAX_OTP_ATTEMPTS
+  ) {
+    throw invalidCode();
+  }
+
+  if (!hashesEqual(sha256(otp), user.passwordResetOtpHash)) {
+    const attempts = (user.passwordResetOtpAttempts || 0) + 1;
+    if (attempts >= MAX_OTP_ATTEMPTS) {
+      await User.updateOne(
+        { _id: user._id },
+        {
+          $set: {
+            passwordResetOtpHash: undefined,
+            passwordResetOtpExpiresAt: undefined,
+            passwordResetOtpAttempts: attempts
+          }
+        }
+      );
+    } else {
+      await User.updateOne({ _id: user._id }, { $inc: { passwordResetOtpAttempts: 1 } });
+    }
+    throw invalidCode();
+  }
+
+  const resetTtlMs = passwordResetTtlMs();
+  const resetToken = randomBytes(RESET_TOKEN_BYTES).toString('hex');
+  user.passwordResetTokenHash = sha256(resetToken);
+  user.passwordResetExpiresAt = new Date(now.getTime() + resetTtlMs);
+  user.passwordResetOtpHash = undefined;
+  user.passwordResetOtpExpiresAt = undefined;
+  user.passwordResetOtpAttempts = 0;
+  await user.save({ validateBeforeSave: false });
+
+  res.json({
+    success: true,
+    message: 'Verification code confirmed.',
+    data: { resetToken, expiresInSeconds: Math.floor(resetTtlMs / 1000) }
+  });
+});
+
+export const resetPassword = asyncHandler(async (req, res) => {
+  const { token, newPassword } = req.body;
+  const user = await User.findOne({
+    passwordResetTokenHash: sha256(token),
+    passwordResetExpiresAt: { $gt: new Date() },
+    role: 'student',
+    isActive: true
+  }).select('+passwordResetTokenHash +passwordResetExpiresAt');
+
+  if (!user) {
+    throw new ApiError(400, 'This password reset session is invalid or has expired.');
+  }
+
+  user.password = newPassword;
+  user.passwordResetTokenHash = undefined;
+  user.passwordResetExpiresAt = undefined;
+  user.passwordResetOtpHash = undefined;
+  user.passwordResetOtpExpiresAt = undefined;
+  user.passwordResetOtpAttempts = 0;
+  await user.save();
+
+  res.json({
+    success: true,
+    message: 'Password reset successfully. You can now sign in with your new password.'
   });
 });
 
