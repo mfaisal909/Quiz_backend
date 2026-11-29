@@ -1,0 +1,80 @@
+
+name: Backend CI/CD Deployment
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy Backend to AWS EC2
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Configure SSH
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USERNAME: ${{ secrets.EC2_USERNAME }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_PORT: ${{ secrets.EC2_PORT }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+          ssh-keyscan -p "$EC2_PORT" "$EC2_HOST" >> ~/.ssh/known_hosts
+
+      - name: Create Backend Directory
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USERNAME: ${{ secrets.EC2_USERNAME }}
+          EC2_PORT: ${{ secrets.EC2_PORT }}
+        run: |
+          ssh -i ~/.ssh/deploy_key \
+            -p "$EC2_PORT" \
+            "$EC2_USERNAME@$EC2_HOST" \
+            "mkdir -p ~/quiz-backend"
+
+      - name: Upload Backend Files
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USERNAME: ${{ secrets.EC2_USERNAME }}
+          EC2_PORT: ${{ secrets.EC2_PORT }}
+        run: |
+          rsync -avz --delete \
+            --exclude='.env' \
+            --exclude='node_modules/' \
+            --exclude='.git/' \
+            -e "ssh -i ~/.ssh/deploy_key -p $EC2_PORT" \
+            ./ \
+            "$EC2_USERNAME@$EC2_HOST:~/quiz-backend/"
+
+      - name: Install Production Dependencies and Restart Backend
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USERNAME: ${{ secrets.EC2_USERNAME }}
+          EC2_PORT: ${{ secrets.EC2_PORT }}
+        run: |
+          ssh -i ~/.ssh/deploy_key \
+            -p "$EC2_PORT" \
+            "$EC2_USERNAME@$EC2_HOST" \
+            "cd ~/quiz-backend && npm ci --omit=dev && (pm2 describe smart-quiz-backend >/dev/null 2>&1 && pm2 restart smart-quiz-backend || pm2 start src/server.js --name smart-quiz-backend) && pm2 save"
