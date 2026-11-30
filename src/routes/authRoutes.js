@@ -2,17 +2,13 @@ import { Router } from 'express';
 import { body } from 'express-validator';
 import {
   changePassword,
-  forgotPassword,
   getMe,
   login,
   register,
-  resendOtp,
-  resetPassword,
-  updateProfile,
-  verifyOtp
+  updateProfile
 } from '../controllers/authController.js';
 import { authenticate } from '../middleware/auth.js';
-import { authLimiter, passwordResetLimiter } from '../middleware/rateLimiter.js';
+import { authLimiter } from '../middleware/rateLimiter.js';
 import { validate } from '../middleware/validate.js';
 
 const router = Router();
@@ -55,58 +51,6 @@ router.post(
   ],
   validate,
   login
-);
-
-router.post(
-  '/forgot-password',
-  passwordResetLimiter,
-  [
-    body('email').isString().trim().isEmail().withMessage('A valid email is required').normalizeEmail()
-  ],
-  validate,
-  forgotPassword
-);
-
-router.post(
-  '/resend-otp',
-  passwordResetLimiter,
-  [
-    body('email').isString().trim().isEmail().withMessage('A valid email is required').normalizeEmail()
-  ],
-  validate,
-  resendOtp
-);
-
-router.post(
-  '/verify-otp',
-  passwordResetLimiter,
-  [
-    body('email').isString().trim().isEmail().withMessage('A valid email is required').normalizeEmail(),
-    body('otp')
-      .isString()
-      .trim()
-      .matches(/^\d{6}$/)
-      .withMessage('A valid 6-digit verification code is required')
-  ],
-  validate,
-  verifyOtp
-);
-
-router.post(
-  '/reset-password',
-  passwordResetLimiter,
-  [
-    body('token')
-      .isString()
-      .trim()
-      .matches(/^[a-f0-9]{64}$/i)
-      .withMessage('A valid password reset token is required'),
-    body('newPassword')
-      .isLength({ min: 6 })
-      .withMessage('New password must be at least 6 characters')
-  ],
-  validate,
-  resetPassword
 );
 
 router.get('/me', authenticate, getMe);

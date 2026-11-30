@@ -88,31 +88,6 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: true
     },
-    passwordResetTokenHash: {
-      type: String,
-      select: false
-    },
-    passwordResetExpiresAt: {
-      type: Date,
-      select: false
-    },
-    passwordResetOtpHash: {
-      type: String,
-      select: false
-    },
-    passwordResetOtpExpiresAt: {
-      type: Date,
-      select: false
-    },
-    passwordResetOtpAttempts: {
-      type: Number,
-      default: 0,
-      select: false
-    },
-    passwordResetOtpLastSentAt: {
-      type: Date,
-      select: false
-    },
     lastLoginAt: Date
   },
   { timestamps: true }
@@ -131,12 +106,6 @@ userSchema.methods.comparePassword = function comparePassword(candidate) {
 userSchema.set('toJSON', {
   transform: (_doc, ret) => {
     delete ret.password;
-    delete ret.passwordResetTokenHash;
-    delete ret.passwordResetExpiresAt;
-    delete ret.passwordResetOtpHash;
-    delete ret.passwordResetOtpExpiresAt;
-    delete ret.passwordResetOtpAttempts;
-    delete ret.passwordResetOtpLastSentAt;
     delete ret.__v;
     return ret;
   }
