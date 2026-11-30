@@ -2,14 +2,11 @@ import { Router } from 'express';
 import { body } from 'express-validator';
 import {
   changePassword,
-  forgotPassword,
   getMe,
   login,
   register,
-  resendResetOtp,
   resetPassword,
-  updateProfile,
-  verifyResetOtp
+  updateProfile
 } from '../controllers/authController.js';
 import { authenticate } from '../middleware/auth.js';
 import { authLimiter, passwordResetLimiter } from '../middleware/rateLimiter.js';
@@ -55,41 +52,6 @@ router.post(
   ],
   validate,
   login
-);
-
-router.post(
-  '/forgot-password',
-  passwordResetLimiter,
-  [
-    body('email').isString().trim().isEmail().withMessage('A valid email is required').normalizeEmail()
-  ],
-  validate,
-  forgotPassword
-);
-
-router.post(
-  '/forgot-password/resend',
-  passwordResetLimiter,
-  [
-    body('email').isString().trim().isEmail().withMessage('A valid email is required').normalizeEmail()
-  ],
-  validate,
-  resendResetOtp
-);
-
-router.post(
-  '/forgot-password/verify',
-  passwordResetLimiter,
-  [
-    body('email').isString().trim().isEmail().withMessage('A valid email is required').normalizeEmail(),
-    body('otp')
-      .isString()
-      .trim()
-      .matches(/^\d{6}$/)
-      .withMessage('Enter the 6-digit verification code')
-  ],
-  validate,
-  verifyResetOtp
 );
 
 router.post(
