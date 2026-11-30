@@ -1,18 +1,19 @@
 
-name: Backend CI/CD Deployment
+name: Backend Deployment
 
 on:
   push:
     branches:
       - main
-  workflow_dispatch:
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-deploy.yml"
 
-permissions:
-  contents: read
+  workflow_dispatch:
 
 jobs:
   deploy:
-    name: Deploy Backend to AWS EC2
+    name: Deploy Backend to EC2
     runs-on: ubuntu-latest
 
     steps:
@@ -22,22 +23,22 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: "20"
           cache: npm
+          cache-dependency-path: backend/package-lock.json
 
-      - name: Install Dependencies
+      - name: Install Backend Dependencies
+        working-directory: backend
         run: npm ci
 
       - name: Configure SSH
-        env:
-          EC2_HOST: ${{ secrets.EC2_HOST }}
-          EC2_USERNAME: ${{ secrets.EC2_USERNAME }}
-          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
-          EC2_PORT: ${{ secrets.EC2_PORT }}
         run: |
           mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
+          echo "${{ secrets.EC2_SSH_KEY }}" > ~/.ssh/ec2_key
+          chmod 600 ~/.ssh/ec2_key
+          ssh-keyscan -p "${{ secrets.EC2_PORT }}" -H "${{ secrets.EC2_HOST }}" >> ~/.ssh/known_hosts
 
+<<<<<<< HEAD
           printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
 
@@ -59,22 +60,41 @@ jobs:
           EC2_HOST: ${{ secrets.EC2_HOST }}
           EC2_USERNAME: ${{ secrets.EC2_USERNAME }}
           EC2_PORT: ${{ secrets.EC2_PORT }}
+=======
+      - name: Upload Backend to EC2
+>>>>>>> e05ba27 (correct deploy.yml)
         run: |
           rsync -avz --delete \
+            -e "ssh -i ~/.ssh/ec2_key -p ${{ secrets.EC2_PORT }}" \
             --exclude='.env' \
+<<<<<<< HEAD
             --exclude='node_modules/' \
             --exclude='.git/' \
             -e "ssh -i ~/.ssh/deploy_key -p $EC2_PORT" \
             ./ \
             "$EC2_USERNAME@$EC2_HOST:~/Quiz-backend/"
+=======
+            --exclude='node_modules' \
+            --exclude='.git' \
+            backend/ \
+            ${{ secrets.EC2_USERNAME }}@${{ secrets.EC2_HOST }}:~/Quiz_backend/
+>>>>>>> e05ba27 (correct deploy.yml)
 
-      - name: Install Production Dependencies and Restart Backend
-        env:
-          EC2_HOST: ${{ secrets.EC2_HOST }}
-          EC2_USERNAME: ${{ secrets.EC2_USERNAME }}
-          EC2_PORT: ${{ secrets.EC2_PORT }}
+      - name: Install Dependencies and Restart Backend
         run: |
-          ssh -i ~/.ssh/deploy_key \
-            -p "$EC2_PORT" \
-            "$EC2_USERNAME@$EC2_HOST" \
-            "cd ~/Quiz_backend && npm ci --omit=dev && (pm2 describe smart-Quiz_backend >/dev/null 2>&1 && pm2 restart smart-quiz-backend || pm2 start src/server.js --name smart-quiz-backend) && pm2 save"
+          ssh -i ~/.ssh/ec2_key -p "${{ secrets.EC2_PORT }}" \
+            "${{ secrets.EC2_USERNAME }}@${{ secrets.EC2_HOST }}" << 'EOF'
+              set -e
+
+              cd ~/Quiz_backend
+
+              npm ci --omit=dev
+
+              if pm2 describe smart-quiz-backend > /dev/null 2>&1; then
+                pm2 restart smart-quiz-backend
+              else
+                pm2 start src/server.js --name smart-quiz-backend
+              fi
+
+              pm2 save
+          EOF
