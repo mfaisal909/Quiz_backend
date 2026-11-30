@@ -2,13 +2,17 @@ import { Router } from 'express';
 import { body } from 'express-validator';
 import {
   changePassword,
+  forgotPassword,
   getMe,
   login,
   register,
-  updateProfile
+  resendResetOtp,
+  resetPassword,
+  updateProfile,
+  verifyResetOtp
 } from '../controllers/authController.js';
 import { authenticate } from '../middleware/auth.js';
-import { authLimiter } from '../middleware/rateLimiter.js';
+import { authLimiter, passwordResetLimiter } from '../middleware/rateLimiter.js';
 import { validate } from '../middleware/validate.js';
 
 const router = Router();
@@ -20,8 +24,8 @@ router.post(
     body('name').trim().notEmpty().withMessage('Name is required').isLength({ max: 100 }),
     body('email').isString().trim().isEmail().withMessage('A valid email is required').normalizeEmail(),
     body('password')
-      .isLength({ min: 6 })
-      .withMessage('Password must be at least 6 characters'),
+      .isLength({ min: 8 })
+      .withMessage('Password must be at least 8 characters'),
     body('role').optional({ values: 'falsy' }).isIn(['student', 'teacher']).withMessage('Role must be student or teacher'),
     body('studentId').optional({ values: 'falsy' }).trim().isLength({ max: 40 }),
     body('rollNumber').optional({ values: 'falsy' }).trim().isLength({ max: 40 }),
@@ -51,6 +55,62 @@ router.post(
   ],
   validate,
   login
+);
+
+router.post(
+  '/forgot-password',
+  passwordResetLimiter,
+  [
+    body('email').isString().trim().isEmail().withMessage('A valid email is required').normalizeEmail()
+  ],
+  validate,
+  forgotPassword
+);
+
+router.post(
+  '/forgot-password/resend',
+  passwordResetLimiter,
+  [
+    body('email').isString().trim().isEmail().withMessage('A valid email is required').normalizeEmail()
+  ],
+  validate,
+  resendResetOtp
+);
+
+router.post(
+  '/forgot-password/verify',
+  passwordResetLimiter,
+  [
+    body('email').isString().trim().isEmail().withMessage('A valid email is required').normalizeEmail(),
+    body('otp')
+      .isString()
+      .trim()
+      .matches(/^\d{6}$/)
+      .withMessage('Enter the 6-digit verification code')
+  ],
+  validate,
+  verifyResetOtp
+);
+
+router.post(
+  '/reset-password',
+  passwordResetLimiter,
+  [
+    body('email').isString().trim().isEmail().withMessage('A valid email is required').normalizeEmail(),
+    body('resetToken')
+      .isString()
+      .trim()
+      .isLength({ min: 32, max: 128 })
+      .withMessage('A valid reset token is required'),
+    body('newPassword')
+      .isLength({ min: 8 })
+      .withMessage('New password must be at least 8 characters'),
+    body('confirmPassword')
+      .custom((value, { req }) => value === req.body.newPassword)
+      .withMessage('Passwords do not match')
+  ],
+  validate,
+  resetPassword
 );
 
 router.get('/me', authenticate, getMe);
