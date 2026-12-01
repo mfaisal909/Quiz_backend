@@ -371,7 +371,6 @@ async function issuePasswordResetOtp(user, { enforceCooldown = false } = {}) {
   target.otpExpiresAt = new Date(now + OTP_TTL_MS);
   target.attempts = 0;
   target.lastSentAt = new Date(now);
-  target.resetTokenHash = undefined;
   target.resetTokenExpiresAt = undefined;
   target.verifiedAt = undefined;
   target.expiresAt = new Date(now + RESET_RECORD_TTL_MS);

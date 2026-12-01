@@ -34,5 +34,6 @@ const passwordResetSchema = new mongoose.Schema(
 );
 
 passwordResetSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+passwordResetSchema.index({ resetTokenHash: 1 }, { sparse: true, unique: true });
 
 export default mongoose.model('PasswordReset', passwordResetSchema);
