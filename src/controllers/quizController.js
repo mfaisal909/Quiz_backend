@@ -523,13 +523,19 @@ export const getStudentSearchOptions = asyncHandler(async (req, res) => {
   }
 
   const academicFilter = studentAcademicFilter(req.user);
-  const publishedQuizzes = await Quiz.find({
-    isPublished: true,
-    ...academicFilter
-  })
+  let publishedQuizzes;
+  try {
+    publishedQuizzes = await Quiz.find({
+      isPublished: true,
+      ...academicFilter
+    })
     .populate('createdBy', 'name subjectName subjectCode')
     .select('isPublished university department class semester section subject subjectName subjectCode createdBy rollNumberStart rollNumberEnd')
     .lean();
+  } catch (error) {
+    console.error('[student search options] Quiz query error:', error.message);
+    publishedQuizzes = [];
+  }
 
   const studentRoll = req.user.rollNumber || req.user.studentId || '';
   const eligibility = await Promise.all(
