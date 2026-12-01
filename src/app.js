@@ -31,9 +31,9 @@ app.use(
   cors({
     origin(origin, callback) {
       if (!origin) return callback(null, true);
-      const isLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+      const isLocalhost = /^https?:\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
       if (allowedOrigins.includes(origin) || (process.env.NODE_ENV !== 'production' && isLocalhost)) {
-        return callback(null, true);
+        return callback(null, true, { credentials: true });
       }
       const error = new Error('This origin is not allowed by CORS');
       error.statusCode = 403;
